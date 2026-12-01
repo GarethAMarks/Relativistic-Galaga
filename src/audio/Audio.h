@@ -22,7 +22,8 @@ public:
     void load();
     void unload();
 
-    void handle(const std::vector<SimEvent>& events);
+    // listener: the ship's lab position (sounds are panned and faded relative to it).
+    void handle(const std::vector<SimEvent>& events, Vec2 listener);
     void playGameOver();
 
     void setMusicVolume(float v);           // 0..1, before the mute switch

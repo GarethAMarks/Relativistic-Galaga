@@ -8,7 +8,7 @@ public:
     static constexpr float FIRE_INTERVAL = 2.0f;   // seconds between shots
     static constexpr int   SCORE         = 20;
 
-    Drone(float spawnX, float labTime);
+    Drone(Vec2 spawnPos, float labTime);
 
     EnemyKind kind()       const override { return EnemyKind::Drone; }
     int       scoreValue() const override { return SCORE; }

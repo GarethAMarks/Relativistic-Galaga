@@ -105,8 +105,11 @@ const Panel PANELS[] = {
       "Fly and fire", controlsA, "Other keys", controlsB,
       "Fly your ship with the arrow keys and press Space to fire. Your top speed is set "
       "by your ship's maximum Lorentz factor, gamma_max, shown at the top left of the "
-      "screen. The [ and ] keys lower or raise the speed of light, c. M switches the "
-      "music on or off, and Esc returns to the menu." },
+      "screen. Asteroid belts mark the edges of the play area: you can't fly through "
+      "them, but they won't damage your ship. The radar at the top of the screen shows "
+      "where you are between them, and where the enemies are. The [ and ] keys lower or "
+      "raise the speed of light, c. M switches the music on or off, and Esc returns to "
+      "the menu." },
 
     { "Powerups",
       "Fly into a powerup to collect it", powerupsA, "Twin cannons", powerupsB,

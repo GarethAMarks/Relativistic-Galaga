@@ -1,8 +1,8 @@
 #include "Heavy.h"
 #include <cmath>
 
-Heavy::Heavy(float spawnX, float labTime)
-    : Enemy({spawnX, -HALF_H - 1.0f}),
+Heavy::Heavy(Vec2 spawnPos, float labTime)
+    : Enemy(spawnPos),
       fireCooldown_(2.0f)
 {
     hp      = MAX_HP;
@@ -15,10 +15,6 @@ void Heavy::tick(float dt, float labTime, std::vector<EnemyShot>& shots) {
     pos.y  += SPEED * dt;
     posTime = labTime;
     if (hitFlash > 0.0f) hitFlash -= dt;
-    if (pos.y > 640.0f) {
-        alive = false;
-        return;
-    }
     fireCooldown_ -= dt;
     if (fireCooldown_ <= 0.0f) {
         fireCooldown_ += FIRE_INTERVAL;

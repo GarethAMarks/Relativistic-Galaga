@@ -1,13 +1,17 @@
 #pragma once
 #include "relativity/Vec2.h"
+#include "Arena.h"
 
 struct Ship {
-    Vec2 pos = {400.0f, 530.0f};
+    Vec2 pos = arena::SHIP_START;
     Vec2 vel = {0.0f, 0.0f};
 
     // Half-extents for AABB collision with enemy projectiles.
     static constexpr float HW = 8.0f;
     static constexpr float HH = 13.0f;
+
+    // Lab y of the lower limit; moves up (never down) as the ship climbs.
+    float floorY = arena::FLOOR_START;
 
     // Per-axis gamma cap; each Boost powerup increases this.
     float gammaMax  = 1.0328f;

@@ -2,7 +2,51 @@
 #include "sim/Simulation.h"
 #include "sim/Powerups.h"
 #include <raylib.h>
+#include "sim/Arena.h"
 #include <algorithm>
+
+// Top-centre radar: the play area from belt to belt and from the spawn line
+// (ahead of the ship) down to the floor, with the ship, the view window, and
+// enemies and powerups.
+static void drawRadar(const Simulation& sim) {
+    const float x0 = 262.0f, w = 240.0f, y0 = 10.0f, h = 34.0f;
+    const float labL = arena::LEFT  - arena::BELT_THICKNESS;
+    const float labR = arena::RIGHT + arena::BELT_THICKNESS;
+    const Vec2  ship = sim.ship().pos;
+    // Vertical extent shown: from just above the spawn line to just below the floor.
+    const float labTop = sim.spawnLineY() - 60.0f, labBot = sim.floorY() + 30.0f;
+    auto rx = [&](float x) { return x0 + w * (x - labL) / (labR - labL); };
+    auto ry = [&](float y) { return y0 + h * (y - labTop) / (labBot - labTop); };
+
+    DrawRectangle((int)x0, (int)y0, (int)w, (int)h, Color{ 8, 12, 26, 200 });
+    Color belt = { 110, 80, 60, 200 };
+    DrawRectangle((int)rx(labL), (int)y0, (int)(rx(arena::LEFT) - rx(labL)), (int)h, belt);
+    DrawRectangle((int)rx(arena::RIGHT), (int)y0, (int)(rx(labR) - rx(arena::RIGHT)), (int)h, belt);
+    // Spawn line and floor.
+    DrawLineEx({ rx(arena::LEFT), ry(sim.spawnLineY()) }, { rx(arena::RIGHT), ry(sim.spawnLineY()) },
+               1.0f, Color{ 120, 60, 60, 255 });
+    DrawLineEx({ rx(arena::LEFT), ry(sim.floorY()) }, { rx(arena::RIGHT), ry(sim.floorY()) },
+               1.0f, Color{ 90, 100, 140, 255 });
+    // The window's view around the ship (clipped to the radar).
+    float vx0 = rx(ship.x - arena::SHIP_SCREEN.x), vx1 = rx(ship.x + arena::SCREEN_W - arena::SHIP_SCREEN.x);
+    float vy0 = std::max(y0, ry(ship.y - arena::SHIP_SCREEN.y));
+    float vy1 = std::min(y0 + h, ry(ship.y + arena::SCREEN_H - arena::SHIP_SCREEN.y));
+    DrawRectangleLinesEx({ vx0, vy0, vx1 - vx0, vy1 - vy0 }, 1.0f, Color{ 90, 100, 140, 255 });
+
+    for (const auto& e : sim.hostiles()) {
+        if (!e->alive || e->pos.y < labTop || e->pos.y > labBot) continue;
+        Color col = e->kind() == EnemyKind::Heavy   ? Color{ 192, 140, 255, 255 }
+                  : e->kind() == EnemyKind::Fighter ? Color{ 255, 180, 140, 255 } : SKYBLUE;
+        DrawRectangle((int)rx(e->pos.x) - 1, (int)ry(e->pos.y) - 1, 3, 3, col);
+    }
+    for (const auto& p : sim.powerups()) {
+        if (!p->alive || p->pos.y < labTop || p->pos.y > labBot) continue;
+        DrawCircle((int)rx(p->pos.x), (int)ry(p->pos.y), 2.0f, p->color());
+    }
+    float sx = rx(ship.x), sy = ry(ship.y);
+    DrawTriangle({ sx, sy - 4.0f }, { sx - 3.0f, sy + 3.0f }, { sx + 3.0f, sy + 3.0f }, WHITE);
+    DrawRectangleLinesEx({ x0, y0, w, h }, 1.0f, Color{ 70, 80, 120, 255 });
+}
 
 void Hud::draw(const Simulation& sim,
                const BoostFrame& boost,
@@ -15,6 +59,8 @@ void Hud::draw(const Simulation& sim,
     DrawText(TextFormat("c_game:  %.0f px/s", c_game), 10, 74, 16, DARKGREEN);
     DrawText(TextFormat("Mode: %s", lorentzianMode ? "LORENTZIAN" : "Newtonian"),
              10, 94, 16, lorentzianMode ? YELLOW : SKYBLUE);
+
+    drawRadar(sim);
 
     // ---- Top-right: dual clocks + threat ----
     DrawText("t_lab:",  530, 10, 18, WHITE);

@@ -20,6 +20,15 @@ struct Assets {
     Texture2D powerupTwin  = {};
     Texture2D fxHitEnemy   = {};   // impact burst: player bolt hits an enemy
     Texture2D fxHitPlayer  = {};   // impact burst: enemy bolt hits the player
+    // Asteroid-belt rocks: [0..3] big, [4..5] medium, [6..7] small, [8] tiny.
+    static constexpr int ASTEROID_COUNT = 9;
+    Texture2D asteroids[ASTEROID_COUNT] = {};
+    // Procedural planets (greyscale, tinted at draw time): 0 banded gas giant,
+    // 1 cratered rock, 2 icy with polar caps, 3 ringed giant (wider texture).
+    // The planet disc has radius PLANET_TEX_RADIUS texels, centred in the texture.
+    static constexpr int   PLANET_COUNT      = 4;
+    static constexpr float PLANET_TEX_RADIUS = 120.0f;
+    Texture2D planets[PLANET_COUNT] = {};
 
     // Call once after InitWindow().  Missing PNG files are silently skipped.
     void load();

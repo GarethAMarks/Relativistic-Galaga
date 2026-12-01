@@ -43,6 +43,14 @@ float solveSimultaneousLabTime(Vec2 r0, Vec2 u, float t0,
     return numerator / denominator;
 }
 
+Vec2 velocityToShip(Vec2 u, const BoostFrame& f) {
+    float speed = f.v.length();
+    float uPar  = u.dot(f.n);
+    Vec2  uPerp = u - f.n * uPar;
+    float denom = 1.0f - u.dot(f.v) / (f.c * f.c);
+    return f.n * ((uPar - speed) / denom) + uPerp * (1.0f / (f.gamma * denom));
+}
+
 // Eq. 5: contract a sprite-corner offset along the boost axis.
 // delta_r'_shape = delta_r_perp + (1/gamma)*delta_r_par
 Vec2 contractOffset(Vec2 deltaR, const BoostFrame& f) {

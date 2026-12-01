@@ -15,7 +15,7 @@ public:
     Vec2 vel   = {0.0f, SPEED};
     bool alive = true;
 
-    explicit Powerup(float spawnX);
+    explicit Powerup(Vec2 spawnPos);
     virtual ~Powerup() = default;
 
     void tick(float dt);

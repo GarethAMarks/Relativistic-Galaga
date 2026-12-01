@@ -1,7 +1,7 @@
 #include "Drone.h"
 
-Drone::Drone(float spawnX, float labTime)
-    : Enemy({spawnX, -HH - 1.0f}),
+Drone::Drone(Vec2 spawnPos, float labTime)
+    : Enemy(spawnPos),
       fireCooldown_(FIRE_INTERVAL)
 {
     vel     = {0.0f, SPEED};
@@ -13,10 +13,6 @@ void Drone::tick(float dt, float labTime, std::vector<EnemyShot>& shots) {
     pos.y  += SPEED * dt;
     posTime = labTime;
     if (hitFlash > 0.0f) hitFlash -= dt;
-    if (pos.y > 620.0f) {
-        alive = false;
-        return;
-    }
     fireCooldown_ -= dt;
     if (fireCooldown_ <= 0.0f) {
         fireCooldown_ += FIRE_INTERVAL;

@@ -74,5 +74,26 @@ bool testLorentz() {
         CHECK_NEAR(contracted.y, 20.0f / f.gamma);
     }
 
+    // --- Velocity addition ---
+    {
+        BoostFrame f = BoostFrame::fromVelocity({150.0f, -100.0f}, C);
+        // An object co-moving with the ship is at rest in the ship frame.
+        Vec2 u0 = velocityToShip(f.v, f);
+        CHECK(std::fabs(u0.x) < 1e-2f && std::fabs(u0.y) < 1e-2f);
+        // Light moves at c in every frame, in any direction.
+        const Vec2 dirs[] = { {1.0f, 0.0f}, {0.0f, 1.0f}, Vec2{-1.0f, 2.0f}.normalized() };
+        for (const auto& d : dirs) {
+            Vec2 u = velocityToShip(d * C, f);
+            CHECK(std::fabs(u.length() - C) < 1e-2f);
+        }
+        // Light fired straight ahead in the ship frame (aberrated into the lab)
+        // transforms back to straight ahead.
+        BoostFrame g = BoostFrame::fromVelocity({180.0f, 0.0f}, C);   // beta 0.6
+        float cosLab = 0.6f, sinLab = 0.8f;                           // lab dir of ship-frame "up"
+        Vec2 back = velocityToShip(Vec2{cosLab, -sinLab} * C, g);
+        CHECK(std::fabs(back.x) < 1e-2f);
+        CHECK(std::fabs(back.y + C) < 1e-2f);
+    }
+
     return true;
 }

@@ -1,4 +1,5 @@
 #include "Ship.h"
+#include "Arena.h"
 #include <raylib.h>
 #include <cmath>
 #include <algorithm>
@@ -13,6 +14,21 @@ static float axisForce(float v, bool posKey, bool negKey, float a0, float dt) {
     if (v > 0.0f) return -friction;
     if (v < 0.0f) return  friction;
     return 0.0f;
+}
+
+// Largest speed allowed towards a boundary when `dist` from it, for a braking
+// zone of width `zone`: v = vmax * sqrt(dist / zone).  This is the profile of
+// a constant deceleration (vmax^2 / 2 zone), so the ship slows rapidly but
+// continuously and comes to rest exactly at the boundary.
+static float brakeLimit(float dist, float zone, float vmax) {
+    return vmax * std::sqrt(std::clamp(dist / zone, 0.0f, 1.0f));
+}
+
+// Clamp one velocity component so the ship can't run past [lo, hi].
+static float brakeAxis(float v, float p, float lo, float hi, float zone, float vmax) {
+    if (v < 0.0f) return std::max(v, -brakeLimit(p - lo, zone, vmax));
+    if (v > 0.0f) return std::min(v,  brakeLimit(hi - p, zone, vmax));
+    return v;
 }
 
 void Ship::update(float dt, float c_game) {
@@ -43,14 +59,26 @@ void Ship::update(float dt, float c_game) {
     if (newSpeed > vmax)
         vel = vel * (vmax / newSpeed);
 
+    // Asteroid belts (x) and the vertical roaming range (y): brake smoothly
+    // to rest at the boundary.  No damage, but no way through.
+    vel.x = brakeAxis(vel.x, pos.x, arena::SHIP_MIN_X, arena::SHIP_MAX_X,
+                      arena::BELT_BRAKE_ZONE, vmax);
+    // Vertically there is only the floor below (no upper limit).
+    if (vel.y > 0.0f) vel.y = std::min(vel.y, brakeLimit(floorY - pos.y, arena::Y_BRAKE_ZONE, vmax));
+
     pos = pos + vel * dt;
 
-    if (pos.x < 0.0f)    pos.x += 800.0f;
-    if (pos.x >= 800.0f) pos.x -= 800.0f;
-    pos.y = std::max(30.0f, std::min(570.0f, pos.y));
+    // Guard against overshoot from a large timestep.
+    if (pos.x < arena::SHIP_MIN_X) { pos.x = arena::SHIP_MIN_X; vel.x = std::max(vel.x, 0.0f); }
+    if (pos.x > arena::SHIP_MAX_X) { pos.x = arena::SHIP_MAX_X; vel.x = std::min(vel.x, 0.0f); }
+    if (pos.y > floorY) { pos.y = floorY; vel.y = std::min(vel.y, 0.0f); }
+
+    // Climbing drags the floor up behind the ship, conserving the play height.
+    floorY = std::min(floorY, pos.y + arena::PLAY_HEIGHT);
 }
 
 void Ship::reset() {
-    pos = {400.0f, 530.0f};
+    pos = arena::SHIP_START;
+    floorY = arena::FLOOR_START;
     vel = {0.0f, 0.0f};
 }

@@ -18,8 +18,9 @@ public:
     static constexpr int   MAX_HP        = 2;
     static constexpr int   SCORE         = 2 * 20;   // 2x a drone
 
-    // centreX: mid-line of the weave.  phase: initial sinusoid phase (rad).
-    Fighter(float centreX, float phase, float labTime);
+    // centreX: mid-line of the weave.  startY: initial y.  phase: initial
+    // sinusoid phase (rad).
+    Fighter(float centreX, float startY, float phase, float labTime);
 
     EnemyKind kind()       const override { return EnemyKind::Fighter; }
     float     halfW()      const override { return HALF_W; }

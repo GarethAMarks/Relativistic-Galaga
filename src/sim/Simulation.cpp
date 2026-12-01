@@ -47,7 +47,8 @@ void Simulation::reset(float c_game) {
         ship_.timeToMax = vmax0 / Ship::BASE_ACCEL;
     }
     enemySpawnTimer_   = nextSpawnInterval();
-    powerupSpawnTimer_ = POWERUP_INTERVAL;
+    powerupSpawnTimer_ = POWERUP_INTERVAL / arena::DENSITY_SCALE;
+    viewBoost_         = BoostFrame::fromVelocity({0.0f, 0.0f}, c_game);
 }
 
 int Simulation::threatLevel() const {
@@ -62,6 +63,8 @@ void Simulation::update(float dt, float c_game, bool lorentzianMode) {
     if (gameOver_) ship_.vel = {0.0f, 0.0f};   // wreck: no more control
     else           ship_.update(dt, c_game);
     BoostFrame boost = BoostFrame::fromVelocity(ship_.vel, c_game);
+    viewBoost_      = boost;
+    viewLorentzian_ = lorentzianMode;
 
     // Proper time on the ship's wristwatch.  Ship-borne timers (twin cannons)
     // run on this clock, so they last longer in lab time at high gamma.
@@ -85,7 +88,7 @@ void Simulation::update(float dt, float c_game, bool lorentzianMode) {
     updateHostiles(dt);
     updatePowerups(dt);
     updateExplosions(dt);
-    resolveCollisions(lorentzianMode, boost);
+    resolveCollisions();
     resolvePlayerHits(lorentzianMode, boost);
     updateHitEffects(dt);
     pruneDead();
@@ -112,8 +115,35 @@ void Simulation::update(float dt, float c_game, bool lorentzianMode) {
 float Simulation::nextSpawnInterval() const {
     float base = difficulty::SPAWN_MIN +
                  frand() * (difficulty::SPAWN_MAX - difficulty::SPAWN_MIN);
+    // Scaled by the arena width so enemy density per unit area matches the
+    // original single-screen game.
     return std::max(difficulty::SPAWN_FLOOR,
-                    base * difficulty::spawnIntervalScale(labTime_));
+                    base * difficulty::spawnIntervalScale(labTime_))
+           / arena::DENSITY_SCALE;
+}
+
+// Lab y of the spawn line: SPAWN_AHEAD in front of the ship as measured in the
+// ship's frame.  In Lorentzian mode the ship measures lab distances along its
+// motion contracted by 1/gamma, so the lab distance is stretched to match:
+// for a vertical offset the stretch is 1 / (1 - n_y^2 (1 - 1/gamma)).
+float Simulation::spawnLineY() const {
+    float stretch = 1.0f;
+    if (viewLorentzian_) {
+        float ny = viewBoost_.n.y;
+        stretch = 1.0f / (1.0f - ny * ny * (1.0f - 1.0f / viewBoost_.gamma));
+    }
+    return ship_.pos.y - arena::SPAWN_AHEAD * stretch;
+}
+
+// Lab-frame y at which to spawn something of half-height `halfH`: just
+// beyond the spawn line.
+float Simulation::spawnY(float halfH) const {
+    return spawnLineY() - halfH;
+}
+
+// Uniform x across the playable width, keeping `margin` from the belts.
+float Simulation::randomX(float margin) const {
+    return arena::LEFT + margin + frand() * (arena::WIDTH - 2.0f * margin);
 }
 
 void Simulation::spawnEnemy() {
@@ -123,18 +153,16 @@ void Simulation::spawnEnemy() {
     float r  = frand() * (wD + wF + wH);
 
     if (r < wD) {
-        float x = 30.0f + frand() * 740.0f;
-        hostiles_.push_back(std::make_unique<Drone>(x, labTime_));
+        Vec2 p = { randomX(Enemy::HW + 15.0f), spawnY(Enemy::HH) };
+        hostiles_.push_back(std::make_unique<Drone>(p, labTime_));
     } else if (r < wD + wF) {
-        // Keep the whole weave on screen.
-        float margin = Fighter::AMPLITUDE + Fighter::HALF_W + 5.0f;
-        float cx     = margin + frand() * (800.0f - 2.0f * margin);
-        float phase  = frand() * 6.2831853f;
-        hostiles_.push_back(std::make_unique<Fighter>(cx, phase, labTime_));
+        // Keep the whole weave inside the belts.
+        float cx    = randomX(Fighter::AMPLITUDE + Fighter::HALF_W + 5.0f);
+        float phase = frand() * 6.2831853f;
+        hostiles_.push_back(std::make_unique<Fighter>(cx, spawnY(Fighter::HALF_H), phase, labTime_));
     } else {
-        float margin = Heavy::HALF_W + 10.0f;
-        float x      = margin + frand() * (800.0f - 2.0f * margin);
-        hostiles_.push_back(std::make_unique<Heavy>(x, labTime_));
+        Vec2 p = { randomX(Heavy::HALF_W + 10.0f), spawnY(Heavy::HALF_H) };
+        hostiles_.push_back(std::make_unique<Heavy>(p, labTime_));
     }
 }
 
@@ -144,6 +172,7 @@ void Simulation::updateHostiles(float dt) {
         if (!e->alive) continue;
         size_t before = pendingShots_.size();
         e->tick(dt, labTime_, pendingShots_);
+        if (e->pos.y > ship_.pos.y + arena::DESPAWN_BELOW) { e->alive = false; continue; }
         if (pendingShots_.size() > before)
             emit(SimEventType::EnemyFired, e->pos, e->kind());
         for (size_t i = before; i < pendingShots_.size(); ++i) {
@@ -171,7 +200,8 @@ void Simulation::updateHostiles(float dt) {
     for (auto& b : enemyBolts_) {
         if (!b.alive) continue;
         b.pos = b.pos + b.vel * dt;
-        if (b.pos.y > 640.0f || b.pos.x < -40.0f || b.pos.x > 840.0f) b.alive = false;
+        if (b.pos.y > ship_.pos.y + arena::DESPAWN_BELOW ||
+            (b.pos - ship_.pos).length() > arena::BOLT_RANGE) b.alive = false;
     }
 }
 
@@ -192,17 +222,19 @@ static std::pair<float,float> contractedBounds(float hw, float hh,
     return {(x1 - x0) * 0.5f, (y1 - y0) * 0.5f};
 }
 
-static std::pair<float,float> bounds(float hw, float hh, bool lorentzianMode,
-                                     const BoostFrame& boost) {
-    return lorentzianMode ? contractedBounds(hw, hh, boost)
-                          : std::pair<float,float>{hw, hh};
-}
+// Collision shapes are lab-frame shapes.  Enemies and bolts are (nearly) at
+// rest in the lab, so their lab shape is their proper shape.  The ship moves,
+// so in Lorentzian mode its lab-frame shape is Lorentz-contracted along its
+// velocity.  Transformed into the ship's frame (what the game window shows)
+// this gives exactly the drawn picture: an uncontracted ship and contracted
+// enemies, touching at the moment of a hit.
 
 void Simulation::resolvePlayerHits(bool lorentzianMode, const BoostFrame& boost) {
-    auto [sHW, sHH] = bounds(Ship::HW, Ship::HH, lorentzianMode, boost);
+    auto [sHW, sHH] = lorentzianMode ? contractedBounds(Ship::HW, Ship::HH, boost)
+                                     : std::pair<float,float>{Ship::HW, Ship::HH};
     for (auto& b : enemyBolts_) {
         if (!b.alive || gameOver_) continue;
-        auto [bHW, bHH] = bounds(b.hw, b.hh, lorentzianMode, boost);
+        float bHW = b.hw, bHH = b.hh;
         if (std::fabs(b.pos.x - ship_.pos.x) < sHW + bHW &&
             std::fabs(b.pos.y - ship_.pos.y) < sHH + bHH) {
             b.alive = false;
@@ -224,17 +256,16 @@ void Simulation::resolvePlayerHits(bool lorentzianMode, const BoostFrame& boost)
     }
 }
 
-void Simulation::resolveCollisions(bool lorentzianMode, const BoostFrame& boost) {
-    auto [eHW, eHH] = bounds(Enemy::HW, Enemy::HH, lorentzianMode, boost);
+void Simulation::resolveCollisions() {
+    const float eHW = Enemy::HW, eHH = Enemy::HH;
 
     for (auto& b : bolts_) {
         if (!b.alive) continue;
-        if (b.pos.y < -20.0f || b.pos.y > 640.0f ||
-            b.pos.x < -20.0f || b.pos.x > 820.0f) {
+        if ((b.pos - ship_.pos).length() > arena::BOLT_RANGE) {
             b.alive = false;
             continue;
         }
-        auto [bHW, bHH] = bounds(b.hw, b.hh, lorentzianMode, boost);
+        const float bHW = b.hw, bHH = b.hh;
 
         for (auto& e : enemies_) {
             if (!e.alive) continue;
@@ -253,7 +284,7 @@ void Simulation::resolveCollisions(bool lorentzianMode, const BoostFrame& boost)
         for (auto& ep : hostiles_) {
             Enemy& e = *ep;
             if (!e.alive) continue;
-            auto [hw, hh] = bounds(e.halfW(), e.halfH(), lorentzianMode, boost);
+            const float hw = e.halfW(), hh = e.halfH();
             if (std::fabs(b.pos.x - e.pos.x) < hw + bHW &&
                 std::fabs(b.pos.y - e.pos.y) < hh + bHH) {
                 b.alive = false;
@@ -335,29 +366,30 @@ void Simulation::updateFormation(float dt) {
 // ---- Powerups -------------------------------------------------------------
 
 void Simulation::spawnPowerup() {
-    float x = 30.0f + frand() * 740.0f;
+    Vec2 p = { randomX(Powerup::RADIUS + 20.0f), spawnY(Powerup::RADIUS) };
     // Weighted pick; heals are rarer at full health, boosts vanish at the cap.
     float wBoost = (ship_.gammaMax < SHIP_GAMMA_MAX_CAP - 1e-3f) ? 1.0f : 0.0f;
     float wHeal  = (health_ < PLAYER_MAX_HEALTH) ? 1.0f : 0.25f;
     float wTwin  = 1.0f;
     float r = frand() * (wBoost + wHeal + wTwin);
     if (r < wBoost)
-        powerups_.push_back(std::make_unique<BoostPowerup>(x));
+        powerups_.push_back(std::make_unique<BoostPowerup>(p));
     else if (r < wBoost + wHeal)
-        powerups_.push_back(std::make_unique<HealPowerup>(x));
+        powerups_.push_back(std::make_unique<HealPowerup>(p));
     else
-        powerups_.push_back(std::make_unique<TwinShotPowerup>(x));
+        powerups_.push_back(std::make_unique<TwinShotPowerup>(p));
 }
 
 void Simulation::updatePowerups(float dt) {
     powerupSpawnTimer_ -= dt;
     if (powerupSpawnTimer_ <= 0.0f) {
         spawnPowerup();
-        powerupSpawnTimer_ = POWERUP_INTERVAL;
+        powerupSpawnTimer_ = POWERUP_INTERVAL / arena::DENSITY_SCALE;
     }
     for (auto& p : powerups_) {
         if (!p->alive) continue;
         p->tick(dt);
+        if (p->pos.y > ship_.pos.y + arena::DESPAWN_BELOW) { p->alive = false; continue; }
         float dx = p->pos.x - ship_.pos.x;
         float dy = p->pos.y - ship_.pos.y;
         if (dx*dx + dy*dy < (Powerup::RADIUS + Ship::HW) * (Powerup::RADIUS + Ship::HW)) {

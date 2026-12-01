@@ -3,9 +3,9 @@
 
 static constexpr float TWO_PI = 6.28318530718f;
 
-Fighter::Fighter(float centreX, float phase, float labTime)
+Fighter::Fighter(float centreX, float startY, float phase, float labTime)
     : centreX_(centreX), phase_(phase), spawnTime_(labTime),
-      y0_(-HALF_H - 1.0f), fireCooldown_(1.0f)
+      y0_(startY), fireCooldown_(1.0f)
 {
     hp      = MAX_HP;
     pos     = posAt(labTime);
@@ -32,10 +32,6 @@ void Fighter::tick(float dt, float labTime, std::vector<EnemyShot>& shots) {
     vel     = velAt(labTime);
     posTime = labTime;
     if (hitFlash > 0.0f) hitFlash -= dt;
-    if (pos.y > 630.0f) {
-        alive = false;
-        return;
-    }
 
     fireCooldown_ -= dt;
     if (fireCooldown_ <= 0.0f) {

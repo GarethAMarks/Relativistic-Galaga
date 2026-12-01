@@ -8,6 +8,7 @@
 #include "HitEffect.h"
 #include "SimEvent.h"
 #include "Spawner.h"
+#include "Arena.h"
 #include "relativity/BoostFrame.h"
 #include <memory>
 #include <vector>
@@ -42,6 +43,9 @@ public:
     float twinShotTime()    const { return twinShotTime_; }    // ship proper seconds left
     float playerHitTimer()  const { return playerHitTimer_; }  // >0 just after taking a hit
     int   threatLevel()     const;
+    // Lab y of the floor (lower limit) and of the line enemies spawn on.
+    float floorY()          const { return ship_.floorY; }
+    float spawnLineY()      const;
 
     static constexpr float PLAYER_HIT_FLASH = 0.35f;
     static constexpr int   PLAYER_MAX_HEALTH = 3;
@@ -77,9 +81,14 @@ private:
     int   wave_               = 1;
     int   health_             = PLAYER_MAX_HEALTH;
     bool  gameOver_           = false;
+    // Ship's current frame, kept for placing the spawn line ahead of the ship.
+    BoostFrame viewBoost_         = {};
+    bool       viewLorentzian_    = true;
 
     static constexpr float BOLT_MUZZLE         = 420.0f;
     static constexpr float TWIN_OFFSET_X       = 7.0f;
+    // Base interval for one screen width; divided by arena::DENSITY_SCALE so
+    // powerup density matches the original single-screen game.
     static constexpr float POWERUP_INTERVAL    = 10.0f;
     static constexpr float SHIP_GAMMA_MAX_CAP  = 3.0f;
 
@@ -90,13 +99,15 @@ private:
     void spawnMuzzleFlash(Vec2 pos, Vec2 vel, Color color, bool trackShip);
     void spawnHitEffect(Vec2 pos, Vec2 vel, bool onPlayer);
     float nextSpawnInterval() const;
+    float spawnY(float halfH) const;
+    float randomX(float margin) const;
     void updateFormation(float dt);
     void updateHostiles(float dt);
     void updatePowerups(float dt);
     void updateExplosions(float dt);
     void updateMuzzleFlashes(float dt);
     void updateHitEffects(float dt);
-    void resolveCollisions(bool lorentzianMode, const BoostFrame& boost);
+    void resolveCollisions();
     void resolvePlayerHits(bool lorentzianMode, const BoostFrame& boost);
     void pruneDead();
     void emit(SimEventType t, Vec2 pos, EnemyKind k = EnemyKind::Drone) {

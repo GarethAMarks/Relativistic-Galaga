@@ -1,6 +1,8 @@
 #include "Audio.h"
 #include "Synth.h"
 #include <atomic>
+#include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <string>
 
@@ -50,9 +52,18 @@ static Sound fromPcm(const std::vector<short>& pcm) {
     return LoadSoundFromWave(w);   // copies the samples
 }
 
-// Stereo position from lab-frame x.  (raylib 5.0: pan 1.0 = full left.)
-static float panFor(Vec2 pos) {
-    return 0.5f - 0.6f * (pos.x / 800.0f - 0.5f);
+// Stereo position from horizontal offset to the listener (ship), with half a
+// screen width = hard edge of the stereo field.  (raylib 5.0: pan 1.0 = full left.)
+static float panFor(Vec2 pos, Vec2 listener) {
+    float r = std::clamp((pos.x - listener.x) / 400.0f, -1.0f, 1.0f);
+    return 0.5f - 0.3f * r;
+}
+
+// Fade with horizontal distance: full volume within about a screen width,
+// silent beyond ~2 screens (the arena is 2.5 screens wide).
+static float falloff(Vec2 pos, Vec2 listener) {
+    float d = std::fabs(pos.x - listener.x);
+    return std::clamp(1.0f - (d - 450.0f) / 700.0f, 0.0f, 1.0f);
 }
 
 // Small random pitch variation so repeated sounds don't machine-gun.
@@ -126,41 +137,43 @@ void Audio::playGameOver() {
     if (ready_) gameOver_.play(0.6f);
 }
 
-void Audio::handle(const std::vector<SimEvent>& events) {
+void Audio::handle(const std::vector<SimEvent>& events, Vec2 listener) {
     if (!ready_) return;
     int enemyFireSounds = 0;   // cap per frame: many enemies can fire at once
     for (const SimEvent& e : events) {
-        float pan = panFor(e.pos);
+        float pan  = panFor(e.pos, listener);
+        float gain = falloff(e.pos, listener);
+        if (gain <= 0.0f) continue;
         switch (e.type) {
         case SimEventType::PlayerFired:
-            firePlayer_.play(0.30f, jitter(0.03f), pan);
+            firePlayer_.play(gain * 0.30f, jitter(0.03f), pan);
             break;
         case SimEventType::EnemyFired: {
             if (enemyFireSounds++ >= 2) break;
             float pitch = (e.enemy == EnemyKind::Heavy)   ? 0.65f
                         : (e.enemy == EnemyKind::Fighter) ? 1.15f : 0.9f;
             float vol   = (e.enemy == EnemyKind::Heavy)   ? 0.22f : 0.12f;
-            fireEnemy_.play(vol, pitch * jitter(0.04f), pan);
+            fireEnemy_.play(gain * vol, pitch * jitter(0.04f), pan);
             break;
         }
         case SimEventType::EnemyHit: {
             float pitch = (e.enemy == EnemyKind::Heavy) ? 0.7f : 1.0f;
-            hitEnemy_.play(0.30f, pitch * jitter(0.05f), pan);
+            hitEnemy_.play(gain * 0.30f, pitch * jitter(0.05f), pan);
             break;
         }
         case SimEventType::EnemyDestroyed:
-            if (e.enemy == EnemyKind::Heavy) boomBig_.play(0.75f, jitter(0.05f), pan);
-            else boomSmall_.play(0.55f, (e.enemy == EnemyKind::Fighter ? 0.9f : 1.05f)
+            if (e.enemy == EnemyKind::Heavy) boomBig_.play(gain * 0.75f, jitter(0.05f), pan);
+            else boomSmall_.play(gain * 0.55f, (e.enemy == EnemyKind::Fighter ? 0.9f : 1.05f)
                                          * jitter(0.06f), pan);
             break;
         case SimEventType::PlayerHit:
-            hitPlayer_.play(0.6f, 1.0f, pan);
+            hitPlayer_.play(gain * 0.6f, 1.0f, pan);
             break;
         case SimEventType::PlayerDestroyed:
-            boomBig_.play(0.9f, 0.85f, pan);
+            boomBig_.play(gain * 0.9f, 0.85f, pan);
             break;
         case SimEventType::PowerupCollected:
-            powerup_.play(0.5f, 1.0f, pan);
+            powerup_.play(gain * 0.5f, 1.0f, pan);
             break;
         }
     }

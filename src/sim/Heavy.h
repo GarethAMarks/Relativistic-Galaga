@@ -13,7 +13,7 @@ public:
     static constexpr int   MAX_HP        = 5;
     static constexpr int   SCORE         = 5 * 20;  // 5x a drone
 
-    Heavy(float spawnX, float labTime);
+    Heavy(Vec2 spawnPos, float labTime);
 
     EnemyKind kind()       const override { return EnemyKind::Heavy; }
     float     halfW()      const override { return HALF_W; }

@@ -1,9 +1,8 @@
 #include "Powerup.h"
 
-Powerup::Powerup(float spawnX) : pos({spawnX, -RADIUS - 1.0f}) {}
+Powerup::Powerup(Vec2 spawnPos) : pos(spawnPos) {}
 
 void Powerup::tick(float dt) {
     if (!alive) return;
     pos.y += SPEED * dt;
-    if (pos.y > 620.0f) alive = false;
 }

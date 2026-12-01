@@ -6,6 +6,7 @@
 #include "render/Starfield.h"
 #include "hud/Hud.h"
 #include "audio/Audio.h"
+#include "sim/Arena.h"
 #include "panels/InfoPanels.h"
 #include <algorithm>
 #include <string>
@@ -147,12 +148,12 @@ int main() {
             if (IsKeyPressed(KEY_ESCAPE)) { state = AppState::TITLE; break; }
 
             sim.update(dt, c_game, lorentzianMode);
-            audio.handle(sim.events());
+            audio.handle(sim.events(), sim.ship().pos);
 
             BoostFrame boost = BoostFrame::fromVelocity(sim.ship().vel, c_game);
 
             stars.update(sim.ship().vel, dt, lorentzianMode);
-            stars.draw(boost, lorentzianMode, sim.ship().pos);
+            stars.draw(boost, lorentzianMode, arena::SHIP_SCREEN);
             renderer.draw(sim, boost, lorentzianMode, c_game, assets);
             hud.draw(sim, boost, lorentzianMode, c_game);
 
